@@ -711,7 +711,7 @@ for (const attachedItem of attachedItems) {
   }
 }
 
-// 8. Handle AI Captured Lead (Service requirement, pricing, job inquiries, callback requests)
+// 8. Handle AI Captured Lead (Service requirement, pricing, job inquiries, callback requests, Meta Ad leads)
 // Ignore system notifications, deleted messages, or calls
 const isSystemMessage = customerQuery.startsWith("ℹ️") ||
   customerQuery.startsWith("💬") ||
@@ -720,9 +720,10 @@ const isSystemMessage = customerQuery.startsWith("ℹ️") ||
   /system notification|unsupported payload/i.test(customerQuery);
 
 const isLeadExpressingInterest = !isSystemMessage && (
+  Boolean(clickedAdHeadline) || // ANY Meta Ad click inquiry is ALWAYS captured as a lead!
   parsedResult?.capturedLead?.isLead === true ||
   (parsedResult?.capturedLead && (parsedResult.capturedLead.phone || parsedResult.capturedLead.email || parsedResult.capturedLead.name || parsedResult.capturedLead.topic)) ||
-  /\b(website|web app|web dev|web design|landing page|seo|google ranking|digital marketing|meta ads|social media|mobile app|android app|ios app|flutter|pricing|cost|discount|quote|hiring|job|resume|cv|vacancy)\b/i.test(customerQuery)
+  /\b(solar|rooftop|subsidy|website|web app|web dev|web design|landing page|seo|google ranking|digital marketing|meta ads|social media|mobile app|android app|ios app|flutter|pricing|cost|discount|quote|hiring|job|resume|cv|vacancy|service|consultation|inquiry|info|details|call|meeting)\b/i.test(customerQuery)
 );
 
 if (isLeadExpressingInterest) {
@@ -816,6 +817,12 @@ if (isLeadExpressingInterest) {
         }
       });
       console.log(`[AI AGENT ENGINE] ✅ New Lead captured for phone: ${customerPhone} -> [${category}] ${topicSummary} (Ad: ${clickedAdHeadline || 'Direct'})`);
+      const socketIo = require("../index").io;
+      if (socketIo) {
+        socketIo.to(orgId).emit("lead-captured", {
+          lead: existingLead ? Object.assign({}, existingLead, { updatedAt: new Date() }) : { organizationId: orgId, customerPhone, customerName: leadName, topicDiscussed: topicSummary, category, intention }
+        });
+      }
     }
   } catch (leadErr: any) {
     console.error(`[AI AGENT ENGINE] Error saving captured lead:`, leadErr.message);
