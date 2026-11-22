@@ -711,7 +711,7 @@ for (const attachedItem of attachedItems) {
   }
 }
 
-// 8. Handle AI Captured Lead (Service requirement, pricing, job inquiries, callback requests, Meta Ad leads)
+// 8. Handle AI Captured Lead (Service requirement, pricing, job inquiries, callback requests, Meta Ad leads, Direct Inquiries)
 // Ignore system notifications, deleted messages, or calls
 const isSystemMessage = customerQuery.startsWith("ℹ️") ||
   customerQuery.startsWith("💬") ||
@@ -719,17 +719,13 @@ const isSystemMessage = customerQuery.startsWith("ℹ️") ||
   customerQuery.startsWith("🗑️") ||
   /system notification|unsupported payload/i.test(customerQuery);
 
-const isLeadExpressingInterest = !isSystemMessage && (
-  Boolean(clickedAdHeadline) || // ANY Meta Ad click inquiry is ALWAYS captured as a lead!
-  parsedResult?.capturedLead?.isLead === true ||
-  (parsedResult?.capturedLead && (parsedResult.capturedLead.phone || parsedResult.capturedLead.email || parsedResult.capturedLead.name || parsedResult.capturedLead.topic)) ||
-  /\b(solar|rooftop|subsidy|website|web app|web dev|web design|landing page|seo|google ranking|digital marketing|meta ads|social media|mobile app|android app|ios app|flutter|pricing|cost|discount|quote|hiring|job|resume|cv|vacancy|service|consultation|inquiry|info|details|call|meeting)\b/i.test(customerQuery)
-);
+// Every genuine customer message arriving on WhatsApp or Instagram is an authentic lead inquiry for the organization!
+const isLeadExpressingInterest = !isSystemMessage && customerQuery.trim().length > 0;
 
 if (isLeadExpressingInterest) {
   const leadData = parsedResult?.capturedLead || {};
 
-  // Check if conversation history is a job application
+  // Check if conversation history indicates a job application
   const isJobCandidateContext = recentMessages.some(m => /\b(job|career|resume|cv|hiring|vacancy|interview|apply|applying)\b/i.test(m.content));
 
   // Determine category and intention dynamically
@@ -743,15 +739,15 @@ if (isLeadExpressingInterest) {
     } else if (/\b(price|pricing|cost|quote|discount|package|rate|charges|fees)\b/i.test(customerQuery)) {
       category = "Pricing & Quote";
       intention = "ASK_PRICING";
-    } else if (clickedAdHeadline || /\b(website|web app|web dev|web design|landing page|mobile app|android app|ios app|seo|google ranking|digital marketing|meta ads|social media|smm|service|project)\b/i.test(customerQuery)) {
-      category = "Services / Projects";
-      intention = "BUY_SERVICE";
+    } else if (clickedAdHeadline) {
+      category = "Ad Campaign Lead";
+      intention = "AD_INQUIRY";
     } else if (/\b(problem|error|bug|issue|help|not working|support)\b/i.test(customerQuery)) {
       category = "Support & Questions";
       intention = "SEEKING_SUPPORT";
     } else {
-      category = "General Inquiry";
-      intention = "GENERAL_INQUIRY";
+      category = "Inbound Inquiry";
+      intention = "DIRECT_INQUIRY";
     }
   }
 
@@ -762,13 +758,7 @@ if (isLeadExpressingInterest) {
   } else if (isJobCandidateContext) {
     topicSummary = `Job Candidate / Hiring Inquiry (${customerQuery.slice(0, 50)})`;
   } else if (!topicSummary || topicSummary === "extracted_topic_or_null") {
-    if (/\b(website|web app|web dev|web design|landing page)\b/i.test(customerQuery)) topicSummary = "Website Development";
-    else if (/\b(android app|ios app|mobile app|flutter|react native)\b/i.test(customerQuery)) topicSummary = "Mobile App Development";
-    else if (/\b(seo|google ranking|search engine)\b/i.test(customerQuery)) topicSummary = "SEO & Google Ranking";
-    else if (/\b(digital marketing|meta ads|social media|smm)\b/i.test(customerQuery)) topicSummary = "Digital Marketing & Ads";
-    else if (/\b(job|career|resume|cv|hiring|vacancy|interview)\b/i.test(customerQuery)) topicSummary = "Job Candidate / Hiring Inquiry";
-    else if (/\b(price|pricing|cost|quote|discount|package|rate)\b/i.test(customerQuery)) topicSummary = "Pricing & Package Inquiry";
-    else topicSummary = customerQuery.slice(0, 100);
+    topicSummary = customerQuery.replace(/^\[Customer clicked Meta Ad:[^\]]+\]\s*/i, "").slice(0, 100).trim() || "Inbound Customer Inquiry";
   }
 
   const adAttributionTag = clickedAdHeadline ? `[Meta Ad: "${clickedAdHeadline}"] ` : "";

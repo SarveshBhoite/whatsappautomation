@@ -332,6 +332,21 @@ export const handleWebhook = async (req: Request, res: Response) => {
         },
       });
 
+      // Capture incoming Instagram direct inquiry as Lead
+      if (!isEcho) {
+        import("../services/leadService").then(({ captureLeadRecord }) => {
+          captureLeadRecord({
+            organizationId,
+            customerPhone: conversation.customerPhone,
+            customerName: conversation.customerName || "Instagram User",
+            platform: "instagram",
+            firstMessageContent: content || messageType,
+          }, io).catch((leadErr) => {
+            console.error("[INSTAGRAM LEAD CAPTURE WARNING]:", leadErr);
+          });
+        });
+      }
+
       // For inbound media messages, update content to virtual text so AI acknowledges receipt naturally
       if (!isEcho && ["image", "document", "video", "audio", "voice"].includes(messageType)) {
         const mediaLabel = messageType === "document" ? "document" : messageType;
@@ -720,6 +735,23 @@ export const handleWebhook = async (req: Request, res: Response) => {
           },
         });
         console.log(`Saved message in database successfully. Message ID: "${savedMessage.id}"`);
+
+        // Capture incoming customer conversation as Lead immediately (Universal Multi-Tenant Lead Capture)
+        const socketIoInstance = req.app.get("io") || io;
+        import("../services/leadService").then(({ captureLeadRecord }) => {
+          const adMatch = content.match(/\[Customer clicked Meta Ad:\s*"([^"]+)"\]/i);
+          const clickedAdHeadline = adMatch ? adMatch[1].trim() : (referral?.headline || referral?.body || null);
+          captureLeadRecord({
+            organizationId,
+            customerPhone,
+            customerName: contactName,
+            platform: "whatsapp",
+            firstMessageContent: content,
+            clickedAdHeadline,
+          }, socketIoInstance).catch((leadErr) => {
+            console.error("[WEBHOOK LEAD CAPTURE WARNING]:", leadErr);
+          });
+        });
 
         // Trigger WhatsApp Drip Campaign inbound reply handler (pauses/stops active drip steps on reply)
         import("../services/whatsappDripService").then(({ WhatsAppDripEngine }) => {
