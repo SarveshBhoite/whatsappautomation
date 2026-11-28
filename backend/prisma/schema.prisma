@@ -47,6 +47,7 @@ model Organization {
   apiKeys             ApiKey[]
   googleCalendarConfigs GoogleCalendarConfig[]
   appointments        Appointment[]
+  supportTickets      SupportTicket[]
 }
 
 model User {
@@ -1602,4 +1603,28 @@ model Appointment {
   @@index([customerPhone])
   @@map("appointments")
 }
+
+model SupportTicket {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  clientName     String
+  clientEmail    String
+  subject        String
+  category       String       @default("TECHNICAL") // TECHNICAL, INTEGRATION, BILLING, FEATURE_REQUEST, GENERAL
+  priority       String       @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status         String       @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  description    String
+  adminReply     String?
+  adminRepliedAt DateTime?
+  adminRepliedBy String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@map("support_tickets")
+}
+
 

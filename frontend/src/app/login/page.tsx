@@ -177,6 +177,18 @@ export default function LoginPage() {
             </button>
           </form>
 
+          {/* New User Self-Signup Link */}
+          {loginType !== "super_admin" && (
+            <div className="pt-3 border-t border-slate-100 text-center">
+              <p className="text-xs text-slate-500">
+                New business client?{" "}
+                <Link href="/signup" className="text-sky-600 hover:text-sky-700 font-bold hover:underline">
+                  Create your workspace account
+                </Link>
+              </p>
+            </div>
+          )}
+
           {/* Org Isolation Note */}
           <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />

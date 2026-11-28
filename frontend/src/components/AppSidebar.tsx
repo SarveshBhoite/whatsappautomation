@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import {
-  MessageCircle, MessageSquare, User, GitMerge, Star, Store, Megaphone, Settings, Wrench, Mail, Send, FileText, Bot, Shield, LogOut, LayoutDashboard
+  MessageCircle, MessageSquare, User, GitMerge, Star, Store, Megaphone, Settings, Wrench, Mail, Send, FileText, Bot, Shield, LogOut, LayoutDashboard, LifeBuoy
 } from "lucide-react";
 
 // WhatsApp SVG icon
@@ -220,6 +220,33 @@ export default function AppSidebar() {
               </Link>
             </div>
           )}
+
+          {/* Client Profile & Support Tickets Page */}
+          <div className="relative shrink-0">
+            <Link
+              href="/profile"
+              onMouseEnter={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setHoveredNav({
+                  label: "Profile & Support",
+                  top: rect.top + rect.height / 2,
+                });
+              }}
+              onMouseLeave={() => setHoveredNav(null)}
+              className={`
+                w-10 h-10 rounded-xl flex items-center justify-center relative
+                transition-all duration-200
+                ${isActive("/profile")
+                  ? "bg-gradient-to-br from-indigo-500 to-indigo-700 text-white font-bold shadow-md shadow-indigo-500/25 scale-105"
+                  : "text-slate-600 hover:text-indigo-600 hover:bg-white/80 hover:shadow-2xs"}
+              `}
+            >
+              {isActive("/profile") && (
+                <span className="absolute -left-3 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-indigo-500 rounded-r-full" />
+              )}
+              <User className="h-5 w-5" />
+            </Link>
+          </div>
 
           <div className="relative shrink-0">
             <Link

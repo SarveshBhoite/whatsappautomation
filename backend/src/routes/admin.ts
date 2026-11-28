@@ -60,8 +60,17 @@ router.post("/login", async (req: Request, res: Response) => {
     }
 
     // 4. Client Portal Login (Organization automatically linked from DB)
-    if (user.organization && (user.organization as any).status === "SUSPENDED") {
-      return res.status(403).json({ error: "Organization account has been suspended. Please contact support." });
+    if (user.organization) {
+      const orgStatus = (user.organization as any).status;
+      if (orgStatus === "PENDING_APPROVAL") {
+        return res.status(403).json({
+          error: "Your registration is currently pending admin approval. Once approved, you will be able to log in to your workspace.",
+          status: "PENDING_APPROVAL"
+        });
+      }
+      if (orgStatus === "SUSPENDED" || orgStatus === "REJECTED") {
+        return res.status(403).json({ error: "Organization account has been suspended or rejected. Please contact support." });
+      }
     }
 
     return res.status(200).json({
@@ -3230,10 +3239,18 @@ router.post("/organizations", async (req: Request, res: Response) => {
   }
 });
 
-// PUT: Update organization details and enabled modules
+// PUT: Update organization details and enabled modules (Super Admin Only)
 router.put("/organizations/:id", async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const userRole = (req.headers["x-user-role"] as string) || "";
+    if (userRole !== "super_admin") {
+      return res.status(403).json({
+        error: "ACCESS_DENIED",
+        message: "Clients cannot modify workspace modules or organization access directly. Please submit a Support Ticket to request feature changes."
+      });
+    }
+
+    const id = req.params.id as string;
     const { name, enabledModules, status } = req.body;
 
     const updatedOrg = await (prisma.organization as any).update({
@@ -3255,10 +3272,18 @@ router.put("/organizations/:id", async (req: Request, res: Response) => {
   }
 });
 
-// PUT: Update organization enabled modules (compatibility endpoint)
+// PUT: Update organization enabled modules (compatibility endpoint - Super Admin Only)
 router.put("/organizations/:id/modules", async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const userRole = (req.headers["x-user-role"] as string) || "";
+    if (userRole !== "super_admin") {
+      return res.status(403).json({
+        error: "ACCESS_DENIED",
+        message: "Clients cannot modify workspace modules or organization access directly. Please submit a Support Ticket to request feature changes."
+      });
+    }
+
+    const id = req.params.id as string;
     const { enabledModules, status } = req.body;
 
     const updatedOrg = await (prisma.organization as any).update({
@@ -3295,6 +3320,246 @@ router.delete("/organizations/:id", async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error("Error deleting organization:", error);
     return res.status(500).json({ error: "Failed to delete organization", details: error.message });
+  }
+});
+
+// POST: Client Self-Signup (creates Org in PENDING_APPROVAL status)
+router.post("/signup", async (req: Request, res: Response) => {
+  try {
+    const { companyName, name, email, password, phone } = req.body;
+
+    if (!companyName || !email || !password) {
+      return res.status(400).json({ error: "Company name, email, and password are required." });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+
+    // Check if user already exists
+    const existingUser = await prisma.user.findUnique({
+      where: { email: cleanEmail }
+    });
+
+    if (existingUser) {
+      return res.status(400).json({ error: "An account with this email address already exists." });
+    }
+
+    // Default modules assigned upon admin approval
+    const defaultModules = [
+      "whatsapp", "instagram", "gmb", "gmail", "linkedin", "youtube", "google_ads", "meta_ads", "reviews", "ai_agent", "tools"
+    ];
+
+    const organization = await (prisma.organization as any).create({
+      data: {
+        name: companyName.trim(),
+        status: "PENDING_APPROVAL",
+        enabledModules: defaultModules,
+        users: {
+          create: {
+            email: cleanEmail,
+            name: name || companyName.trim(),
+            password: password,
+            role: "admin"
+          }
+        }
+      },
+      include: {
+        users: { select: { id: true, email: true, name: true, role: true } }
+      }
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Registration submitted successfully! Your account is pending Super Admin approval.",
+      organization: {
+        id: organization.id,
+        name: organization.name,
+        status: organization.status
+      }
+    });
+  } catch (error: any) {
+    console.error("Error in /signup:", error);
+    return res.status(500).json({ error: "Failed to submit registration", details: error.message });
+  }
+});
+
+// GET: Client Organization Profile details (for client settings & sidebar profile)
+router.get("/organization/profile", async (req: Request, res: Response) => {
+  try {
+    const orgId = getOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ error: "Organization ID is required" });
+    }
+
+    const org = await prisma.organization.findUnique({
+      where: { id: orgId },
+      include: {
+        users: { select: { id: true, name: true, email: true, role: true, createdAt: true } },
+        _count: {
+          select: {
+            conversations: true,
+            supportTickets: true,
+            aiCapturedLeads: true
+          }
+        }
+      }
+    });
+
+    if (!org) {
+      return res.status(404).json({ error: "Organization not found" });
+    }
+
+    return res.status(200).json({ success: true, organization: org });
+  } catch (error: any) {
+    console.error("Error fetching organization profile:", error);
+    return res.status(500).json({ error: "Failed to fetch profile", details: error.message });
+  }
+});
+
+// PUT: Update Client Organization Profile details
+router.put("/organization/profile", async (req: Request, res: Response) => {
+  try {
+    const orgId = getOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ error: "Organization ID is required" });
+    }
+
+    const { name } = req.body;
+    const updated = await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        ...(name && { name: name.trim() })
+      }
+    });
+
+    return res.status(200).json({ success: true, organization: updated });
+  } catch (error: any) {
+    console.error("Error updating organization profile:", error);
+    return res.status(500).json({ error: "Failed to update profile", details: error.message });
+  }
+});
+
+// GET: Support Tickets (Scoped: clients see their own tickets, Super Admin sees all)
+router.get("/tickets", async (req: Request, res: Response) => {
+  try {
+    const orgId = getOrgId(req);
+    const isSuperAdmin = req.headers["x-user-role"] === "super_admin";
+
+    const whereClause: any = {};
+    if (!isSuperAdmin) {
+      if (!orgId) {
+        return res.status(400).json({ error: "Organization ID required" });
+      }
+      whereClause.organizationId = orgId;
+    }
+
+    const tickets = await prisma.supportTicket.findMany({
+      where: whereClause,
+      include: {
+        organization: { select: { id: true, name: true } }
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
+    return res.status(200).json({ success: true, tickets });
+  } catch (error: any) {
+    console.error("Error fetching tickets:", error);
+    return res.status(500).json({ error: "Failed to fetch tickets", details: error.message });
+  }
+});
+
+// POST: Client submits a new support ticket
+router.post("/tickets", async (req: Request, res: Response) => {
+  try {
+    const orgId = getOrgId(req);
+    const { subject, category, priority, description, clientName, clientEmail, userId } = req.body;
+
+    if (!orgId) {
+      return res.status(400).json({ error: "Organization ID required" });
+    }
+
+    if (!subject || !description) {
+      return res.status(400).json({ error: "Subject and description are required" });
+    }
+
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        organizationId: orgId,
+        userId: userId || null,
+        clientName: clientName || "Client User",
+        clientEmail: clientEmail || "support@client.com",
+        subject: subject.trim(),
+        category: category || "TECHNICAL",
+        priority: priority || "MEDIUM",
+        status: "OPEN",
+        description: description.trim()
+      },
+      include: {
+        organization: { select: { id: true, name: true } }
+      }
+    });
+
+    return res.status(201).json({ success: true, ticket });
+  } catch (error: any) {
+    console.error("Error creating ticket:", error);
+    return res.status(500).json({ error: "Failed to create support ticket", details: error.message });
+  }
+});
+
+// PUT / POST: Super Admin / Client updates or replies to a ticket
+router.post("/tickets/:id/reply", async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const { adminReply, status, adminRepliedBy } = req.body;
+
+    const existing = await prisma.supportTicket.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: "Support ticket not found" });
+    }
+
+    const updated = await prisma.supportTicket.update({
+      where: { id },
+      data: {
+        ...(adminReply && {
+          adminReply,
+          adminRepliedAt: new Date(),
+          adminRepliedBy: adminRepliedBy || "Super Admin"
+        }),
+        ...(status && { status })
+      },
+      include: {
+        organization: { select: { id: true, name: true } }
+      }
+    });
+
+    return res.status(200).json({ success: true, ticket: updated });
+  } catch (error: any) {
+    console.error("Error replying to ticket:", error);
+    return res.status(500).json({ error: "Failed to reply to ticket", details: error.message });
+  }
+});
+
+// PUT: Change ticket status (OPEN, IN_PROGRESS, RESOLVED, CLOSED)
+router.put("/tickets/:id/status", async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const { status } = req.body;
+
+    if (!["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"].includes(status)) {
+      return res.status(400).json({ error: "Invalid status value" });
+    }
+
+    const updated = await prisma.supportTicket.update({
+      where: { id },
+      data: { status },
+      include: {
+        organization: { select: { id: true, name: true } }
+      }
+    });
+
+    return res.status(200).json({ success: true, ticket: updated });
+  } catch (error: any) {
+    console.error("Error updating ticket status:", error);
+    return res.status(500).json({ error: "Failed to update ticket status", details: error.message });
   }
 });
 

@@ -2397,7 +2397,14 @@ function MetaAdsWorkspace({
                   onClick={async () => {
                     setFetchingDetail(true);
                     try {
-                      const res = await fetch(`${BACKEND}/api/meta-ads/campaigns/${selectedCampDetail.id}?organizationId=${orgId}`);
+                      const qParams = new URLSearchParams({ organizationId: orgId });
+                      if (dateRange === "CUSTOM" && customSince && customUntil) {
+                        qParams.set("since", customSince);
+                        qParams.set("until", customUntil);
+                      } else if (dateRange && dateRange !== "CUSTOM") {
+                        qParams.set("datePreset", dateRange);
+                      }
+                      const res = await fetch(`${BACKEND}/api/meta-ads/campaigns/${selectedCampDetail.id}?${qParams.toString()}`);
                       const data = await res.json();
                       if (data.campaign) setSelectedCampDetail(data.campaign);
                       if (data.liveMeta) setLiveMetaDetail(data.liveMeta);
@@ -2459,7 +2466,22 @@ function MetaAdsWorkspace({
                       const ctrVal = ins.ctr ? `${Number(ins.ctr).toFixed(2)}%` : (impr > 0 ? `${((clk / impr) * 100).toFixed(2)}%` : "0.00%");
                       const cpcVal = ins.cpc ? Number(ins.cpc).toFixed(2) : (clk > 0 ? (spd / clk).toFixed(2) : "0.00");
                       const cpmVal = ins.cpm ? Number(ins.cpm).toFixed(2) : (impr > 0 ? ((spd / impr) * 1000).toFixed(2) : "0.00");
-                      const convs = selectedCampDetail.conversions || 0;
+                      // Calculate actual conversions from live actions if available, fallback to DB
+                      let liveConversions = 0;
+                      if (Array.isArray(ins.actions)) {
+                        for (const a of ins.actions) {
+                          if (
+                            a.action_type === "onsite_conversion.total_messaging_connection" ||
+                            a.action_type === "onsite_conversion.messaging_conversation_started_7d" ||
+                            a.action_type === "lead" ||
+                            a.action_type === "purchase" ||
+                            a.action_type === "contact_total"
+                          ) {
+                            liveConversions += parseInt(a.value || "0", 10);
+                          }
+                        }
+                      }
+                      const convs = liveConversions > 0 ? liveConversions : (selectedCampDetail.conversions || 0);
 
                       return (
                         <>
